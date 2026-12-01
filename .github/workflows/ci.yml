@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        env: [envs/prod, envs/azure-prod, envs/azure-tee, envs/gcp-prod, envs/aws-eu-prod, envs/tfstate-guard]
+        env: [envs/prod, envs/azure-prod, envs/azure-tee, envs/gcp-prod, envs/aws-eu-prod, envs/tfstate-guard, envs/aws-access, envs/azure-access, envs/gcp-access]
     defaults:
       run:
         working-directory: ${{ matrix.env }}
