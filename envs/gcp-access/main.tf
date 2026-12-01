@@ -20,13 +20,13 @@
 // bindings, which works through the API.
 //
 // The projects are the TrustedRouter production and disaster-recovery
-// projects. The organization holds other businesses' projects too; this root
-// does not grant anything at the organization level.
+// projects. Nothing is granted at the organization level.
 //
 // The list of people stays out of this public repository: it lives in
 // terraform.tfvars (git-ignored; see administrators.example.tfvars) and in
-// state. The validation below refuses an empty list, so a missing tfvars file
-// cannot plan the removal of every administrator.
+// state. The variable has no default, so a missing tfvars file stops the plan,
+// and the validation refuses an empty list or the example's placeholder,
+// either of which would plan the removal of every administrator.
 //
 // WHO APPLIES IT
 //
@@ -64,13 +64,13 @@ variable "administrators" {
   type        = set(string)
 
   validation {
-    condition     = length(var.administrators) > 0
-    error_message = "No administrators: copy administrators.example.tfvars to terraform.tfvars. An empty list would remove every Owner binding this root manages."
+    condition     = length(var.administrators) > 0 && alltrue([for email in var.administrators : !endswith(email, "@example.com")])
+    error_message = "No administrators: list real work emails in terraform.tfvars (see administrators.example.tfvars). An empty list or the placeholder would remove every Owner binding this root manages."
   }
 
   validation {
-    condition     = alltrue([for email in var.administrators : can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", email))])
-    error_message = "Each administrator must be an email address."
+    condition     = alltrue([for email in var.administrators : can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", email)) && email == lower(email)])
+    error_message = "Each administrator must be a lowercase email address."
   }
 }
 
