@@ -114,6 +114,8 @@ import {
 
 // Destroying either would strip the only grant of every member added outside
 // this root (DeleteGroup fails while members remain, after the detach).
+// prevent_destroy leaves with the block, so to stop managing them, replace the
+// blocks with `removed { from = ... lifecycle { destroy = false } }`.
 resource "aws_iam_group" "admin" {
   name = "admin"
   path = "/"
