@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        env: [envs/prod, envs/azure-prod, envs/azure-tee, envs/gcp-prod, envs/aws-eu-prod, envs/tfstate-guard, envs/aws-access, envs/azure-access, envs/gcp-access, envs/aws-org]
+        env: [envs/prod, envs/azure-prod, envs/azure-tee, envs/gcp-prod, envs/aws-eu-prod, envs/tfstate-guard, envs/aws-access, envs/azure-access, envs/gcp-access, envs/aws-org, envs/aws-pog-pilot]
     defaults:
       run:
         working-directory: ${{ matrix.env }}
