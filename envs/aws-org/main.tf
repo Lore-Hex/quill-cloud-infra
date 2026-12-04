@@ -40,7 +40,12 @@
 //   cp pog-pilot.example.tfvars terraform.tfvars   # then edit
 //   terraform init
 //   terraform plan -out=org.tfplan
-//   terraform apply org.tfplan
+//   terraform apply -parallelism=6 org.tfplan
+//
+// -parallelism=6: AWS allows at most six region opt-in operations in progress
+// per account, and the provider does not serialize them. With Terraform's
+// default of 10, the excess requests fail and leave a partial apply (a rerun
+// with -parallelism=6 finishes it).
 terraform {
   required_version = ">= 1.10"
 
