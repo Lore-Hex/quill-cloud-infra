@@ -131,8 +131,17 @@ resource "google_compute_firewall" "internal_deny" {
     protocol = "all"
   }
 
-  // Created only after the allows exist, so members never lose Keeper or
-  // replication between two parallel firewall operations.
+  // Logged, so anything legitimate this refuses shows up in Cloud Logging
+  // (jsonPayload.rule_details.reference names this rule) instead of as a
+  // silent analytics outage.
+  log_config {
+    metadata = "INCLUDE_ALL_METADATA"
+  }
+
+  // Created only after the allows exist. That orders the API calls, not
+  // their effect: GCP can take seconds to minutes to make a source-tag rule
+  // effective. Roll out in two applies, the allows first and this rule only
+  // after member traffic is confirmed (see the commit and README).
   depends_on = [
     google_compute_firewall.internal,
     google_compute_firewall.node_to_node,
