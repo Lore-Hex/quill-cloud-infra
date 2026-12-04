@@ -158,11 +158,7 @@ output "pog_pilot_admin_role_arn" {
 // Analyzer cover every region production has enabled. Apply only after the
 // pilot's production-account hosts are destroyed: a disabled region's
 // remaining resources become unreachable but are not deleted.
-//
-// eu-central-2, eu-south-1, eu-south-2 and il-central-1 are not listed yet:
-// pilot hosts there stay until the Paris LLM demo, whose attested image bakes
-// in the anchor list, is rebuilt against the pog-pilot fleet. Add them here
-// once those hosts are destroyed.
+
 variable "production_disabled_opt_in_regions" {
   description = "Opt-in regions kept disabled in the production account."
   type        = set(string)
@@ -177,6 +173,10 @@ variable "production_disabled_opt_in_regions" {
     "ap-southeast-6",
     "ap-southeast-7",
     "ca-west-1",
+    "eu-central-2",
+    "eu-south-1",
+    "eu-south-2",
+    "il-central-1",
     "me-central-1",
     "me-south-1",
     "mx-central-1",
