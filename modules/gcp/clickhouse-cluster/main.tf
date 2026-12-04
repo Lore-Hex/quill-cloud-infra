@@ -87,6 +87,12 @@ resource "google_compute_firewall" "internal" {
       ports    = [allow.value]
     }
   }
+
+  // Logged so the rollout (see internal_deny) can confirm client traffic
+  // matches this rule, not default-allow-internal, before the deny exists.
+  log_config {
+    metadata = "EXCLUDE_ALL_METADATA"
+  }
 }
 
 // Cluster members reach each other on every TCP port: Keeper client (9181)
@@ -107,6 +113,14 @@ resource "google_compute_firewall" "node_to_node" {
 
   allow {
     protocol = "tcp"
+  }
+
+  // Logged so the rollout can prove this rule is effective before the deny
+  // exists: member traffic also passes default-allow-internal, so "replication
+  // still works" proves nothing. Look for ALLOWED entries whose
+  // jsonPayload.rule_details.reference names this rule.
+  log_config {
+    metadata = "EXCLUDE_ALL_METADATA"
   }
 }
 
@@ -140,8 +154,12 @@ resource "google_compute_firewall" "internal_deny" {
 
   // Created only after the allows exist. That orders the API calls, not
   // their effect: GCP can take seconds to minutes to make a source-tag rule
-  // effective. Roll out in two applies, the allows first and this rule only
-  // after member traffic is confirmed (see the commit and README).
+  // effective. Roll out in two targeted applies:
+  //   1. -target internal -target node_to_node.
+  //   2. Only once Cloud Logging shows fresh ALLOWED connections between
+  //      members attributed to node_to_node (rule_details.reference), and
+  //      client traffic attributed to internal, -target internal_deny.
+  //   Then watch this rule's log for any refused legitimate source.
   depends_on = [
     google_compute_firewall.internal,
     google_compute_firewall.node_to_node,
