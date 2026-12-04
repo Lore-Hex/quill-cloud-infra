@@ -46,13 +46,39 @@ variable "internal_firewall_name" {
 }
 
 variable "internal_source_ranges" {
-  description = "Private source ranges allowed to reach ClickHouse and Keeper. Never Internet."
+  description = "The private ranges of the cluster's clients (the subnets their workloads egress from). Never Internet, and never the whole VPC: the deny rule below refuses everything else internal."
   type        = list(string)
 }
 
 variable "internal_ports" {
-  description = "ClickHouse HTTP/native and Keeper client/raft ports reachable inside the VPC. Keeper is what makes this a replicated cluster."
+  description = "Client ports: ClickHouse HTTP and native. Keeper and replication are node-to-node only (node_to_node_firewall_name)."
   type        = list(string)
+}
+
+variable "node_to_node_firewall_name" {
+  description = "Allow rule between cluster members only (source and target are the cluster tag): Keeper client/raft, interserver replication, native and HTTP."
+  type        = string
+}
+
+variable "internal_deny_firewall_name" {
+  description = "Deny rule for every other internal source, ranked below the allows and above the network's default-allow-internal."
+  type        = string
+}
+
+variable "internal_deny_source_ranges" {
+  description = "Internal space to refuse unless an allow above matches. The default VPC's auto-mode subnets are all inside 10.128.0.0/9."
+  type        = list(string)
+}
+
+variable "internal_deny_priority" {
+  description = "Must be numerically greater than the allows (1000) and less than default-allow-internal (65534)."
+  type        = number
+  default     = 2000
+
+  validation {
+    condition     = var.internal_deny_priority > 1000 && var.internal_deny_priority < 65534
+    error_message = "internal_deny_priority must sit between the allow rules (1000) and default-allow-internal (65534)."
+  }
 }
 
 variable "health_check_firewall_name" {

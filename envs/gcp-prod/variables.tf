@@ -79,15 +79,38 @@ variable "internal_firewall_name" {
 }
 
 variable "internal_source_ranges" {
-  description = "The default VPC's private address space. Never Internet."
+  description = <<-EOT
+    The default-network subnets ClickHouse's clients egress from. They are the
+    control-plane Cloud Run services and jobs, which use Direct VPC egress from
+    the "default" subnetwork of their region: us-central1, us-east4,
+    southamerica-east1 and europe-west4. VPC flow logs to the nodes over 21
+    days (2026-11-13 to 12-04) showed no other non-member source. A client in
+    a new region needs its subnet added here, or the deny rule refuses it.
+  EOT
   type        = list(string)
-  default     = ["10.128.0.0/9"]
+  default     = ["10.128.0.0/20", "10.150.0.0/20", "10.158.0.0/20", "10.164.0.0/20"]
 }
 
 variable "internal_ports" {
-  description = "ClickHouse HTTP/native plus Keeper client/raft. Omitting 9181/9234 would describe three nodes but not the replicated cluster that exists."
+  description = "Client ports: ClickHouse HTTP and native. Keeper (9181/9234) and replication (9009) are allowed between members only."
   type        = list(string)
-  default     = ["8123", "9000", "9181", "9234"]
+  default     = ["8123", "9000"]
+}
+
+variable "node_to_node_firewall_name" {
+  type    = string
+  default = "tr-clickhouse-node-to-node"
+}
+
+variable "internal_deny_firewall_name" {
+  type    = string
+  default = "tr-clickhouse-deny-internal"
+}
+
+variable "internal_deny_source_ranges" {
+  description = "The whole default VPC. Everything inside it that no allow rule names is refused at the nodes."
+  type        = list(string)
+  default     = ["10.128.0.0/9"]
 }
 
 variable "health_check_firewall_name" {

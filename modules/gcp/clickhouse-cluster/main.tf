@@ -70,8 +70,10 @@ resource "google_compute_firewall" "internal" {
   target_tags   = [var.network_tag]
   description   = var.internal_description
 
-  // 8123 (HTTP), 9000 (native), and Keeper's 9181/9234, from inside the
-  // default VPC only. Never Internet/0.0.0.0/0: see the header.
+  // Client access: 8123 (HTTP) and 9000 (native), from the clients' own
+  // subnets only. Keeper and replication are node_to_node; every other
+  // internal source is refused by internal_deny. Never Internet/0.0.0.0/0:
+  // see the header.
   //
   // One allow block PER PORT, dynamically, because that is the shape the live
   // rule actually has. A single four-port block is functionally identical, but
@@ -85,6 +87,56 @@ resource "google_compute_firewall" "internal" {
       ports    = [allow.value]
     }
   }
+}
+
+// Cluster members reach each other on every TCP port: Keeper client (9181)
+// and raft (9234), interserver replication (9009, which until 2026-12 reached
+// the nodes only through the network's default-allow-internal), native (9000)
+// and HTTP (8123). Source and target are both the cluster tag, so nothing
+// else matches.
+resource "google_compute_firewall" "node_to_node" {
+  name    = var.node_to_node_firewall_name
+  project = var.project_id
+  network = data.google_compute_network.clickhouse.self_link
+
+  direction   = "INGRESS"
+  priority    = 1000
+  source_tags = [var.network_tag]
+  target_tags = [var.network_tag]
+  description = "ClickHouse cluster members to each other only (Keeper, replication, native, HTTP)"
+
+  allow {
+    protocol = "tcp"
+  }
+}
+
+// Every other internal source is refused. Ranked below the allows above and
+// above default-allow-internal (priority 65534, every port from 10.128.0.0/9),
+// so for the cluster's nodes it overrides that network-wide rule without
+// touching any other host. Google's health checks (35.191.0.0/16,
+// 130.211.0.0/22), IAP (35.235.240.0/20) and the feed subnet (10.94.8.0/26)
+// are outside 10.128.0.0/9 and keep their own rules.
+resource "google_compute_firewall" "internal_deny" {
+  name    = var.internal_deny_firewall_name
+  project = var.project_id
+  network = data.google_compute_network.clickhouse.self_link
+
+  direction     = "INGRESS"
+  priority      = var.internal_deny_priority
+  source_ranges = var.internal_deny_source_ranges
+  target_tags   = [var.network_tag]
+  description   = "Refuse other internal sources to ClickHouse; clients and members are allowed above"
+
+  deny {
+    protocol = "all"
+  }
+
+  // Created only after the allows exist, so members never lose Keeper or
+  // replication between two parallel firewall operations.
+  depends_on = [
+    google_compute_firewall.internal,
+    google_compute_firewall.node_to_node,
+  ]
 }
 
 resource "google_compute_firewall" "health_check" {

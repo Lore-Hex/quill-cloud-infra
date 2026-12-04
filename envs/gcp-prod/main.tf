@@ -53,6 +53,10 @@ module "clickhouse" {
   internal_source_ranges = var.internal_source_ranges
   internal_ports         = var.internal_ports
 
+  node_to_node_firewall_name  = var.node_to_node_firewall_name
+  internal_deny_firewall_name = var.internal_deny_firewall_name
+  internal_deny_source_ranges = var.internal_deny_source_ranges
+
   health_check_firewall_name = var.health_check_firewall_name
   health_check_source_ranges = var.health_check_source_ranges
   health_check_ports         = var.health_check_ports
@@ -60,7 +64,7 @@ module "clickhouse" {
   // The live objects' human-written strings, verbatim. These exist on the real
   // resources; a config that omits them plans to null them, and the plan stops
   // being a drift detector the day it is permanently dirty.
-  internal_description         = "ClickHouse HTTP+native, VPC-internal only"
+  internal_description         = "ClickHouse HTTP+native from the client subnets only"
   health_check_description     = "GCP health checks for private ClickHouse ILB"
   service_account_display_name = "TrustedRouter ClickHouse replicas"
 }
