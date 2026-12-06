@@ -54,11 +54,11 @@ variable "backup_start_time" {
 
 variable "retained_backups" {
   type        = number
-  description = "How many daily backups are kept. At least 7: the log is kept seven days, and recovering to a point in time needs a backup older than that point."
+  description = "How many daily backups are kept. At least 7, matching the configured transaction-log retention; use at least 8 so the seven-day recovery window is not cut short at the oldest backup."
 
   validation {
     condition     = var.retained_backups >= 7
-    error_message = "retained_backups must be at least 7, the number of days of log this module keeps."
+    error_message = "retained_backups must be at least 7, the number of days of transaction log this module is configured to keep."
   }
 }
 

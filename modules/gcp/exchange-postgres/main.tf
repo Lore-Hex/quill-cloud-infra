@@ -60,7 +60,8 @@
 // table in it. LOGIN then owns that schema and can add tables and indexes
 // to it later with nothing lent again. In `public` it could not: since
 // PostgreSQL 15 an ordinary role may by default use `public` but not create
-// in it, so every later schema change would need the admin role lent again.
+// in it, so without a further grant on that schema LOGIN could not create a
+// new table or index there once the admin role is taken back.
 //
 // That schema step is also the FIRST LOGIN through the condition on the
 // instance-user binding at the bottom of this file. The condition has the
@@ -115,9 +116,12 @@
 //     replacement. A tainted database or login would be forgotten, not
 //     deleted (`deletion_policy = "ABANDON"`), and creating it again then
 //     fails because it still exists;
-//   - what is tainted and really broken: a person removes it by hand first
-//     (for the instance that means taking off all three locks on purpose,
-//     in a change of its own), and only then lets Terraform create it;
+//   - what is tainted and really broken: a person removes it by hand
+//     first, and only then lets Terraform create it again. For the instance
+//     that means turning off its API deletion protection on purpose and
+//     deleting it with gcloud or the console. The two Terraform guards stay
+//     in the configuration: once the instance is gone, the next plan sees
+//     it missing and creates a new one with all three locks;
 //   - what is truly missing: let the retry create it.
 // Importing, untainting and creating what is missing need no lock removed:
 // keep all three on.
@@ -167,9 +171,10 @@ resource "google_sql_database_instance" "this" {
   database_version = "POSTGRES_17"
 
   // Three locks on the same door. `prevent_destroy` below makes any plan
-  // that would destroy the instance fail; this one makes the provider
-  // refuse the delete; the one inside `settings` makes the API refuse it,
-  // console and gcloud included.
+  // that would destroy the instance fail, for as long as this block stays
+  // in the configuration; this one makes the provider refuse the delete;
+  // the one inside `settings` makes the API refuse it, console and gcloud
+  // included.
   deletion_protection = true
 
   settings {
@@ -215,7 +220,8 @@ resource "google_sql_database_instance" "this" {
     // after any restore orders and ledger instructions have to be reconciled
     // against the ledger before rounds resume. The instructions' idempotency
     // keys are what make re-applying them safe. `retained_backups` daily
-    // backups are kept; the log reaches back seven days.
+    // backups are kept; transaction-log retention is configured for seven
+    // days.
     backup_configuration {
       enabled                        = true
       point_in_time_recovery_enabled = true
@@ -300,10 +306,12 @@ resource "google_sql_user" "client" {
 
   // The login owns nothing by itself, but a user that owns tables cannot be
   // dropped; leave that decision to a person. So taking an email out of
-  // `client_service_accounts` removes its IAM binding below, which ends the
-  // login this module granted, and leaves the database role behind. Drop
-  // the role by hand; or, if the account is added back, import it, because
-  // creating a login that already exists fails.
+  // `client_service_accounts` removes its IAM binding below, which takes
+  // back this module's permission to log in (it does not close sessions
+  // already open, and a grant made elsewhere would still work), and leaves
+  // the database role behind. Drop the role by hand; or, if the account is
+  // added back, import it, because creating a login that already exists
+  // fails.
   deletion_policy = "ABANDON"
 }
 
