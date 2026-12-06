@@ -10,7 +10,7 @@ Open-source infrastructure for [`quill-cloud-proxy`](https://github.com/Lore-Hex
 | `envs/aws-eu-prod/` + `modules/aws/*` | AWS `eu-west-3` | S3 (native lockfile) in `eu-west-3` | Terraform (analytics + VPC connectors); scripts (App Runner service) |
 | `envs/azure-prod/` + `modules/azure/*` | Azure `uaenorth` | Azure Blob (lease lock) | Terraform (analytics) |
 | `envs/azure-tee/` | Azure `uaenorth`, `australiaeast` | Azure Blob (lease lock) | Terraform (enclave scaffolding); deploy stays in `quill-cloud-proxy/tools/deploy-azure-aci.sh` |
-| `envs/gcp-prod/` + `modules/gcp/*`; proxy deploy tools | GCP (four enclave regions; analytics in `us-central1`) | GCS (generation lock) | Terraform (analytics + static enclave layout); deploy tools (measured templates) |
+| `envs/gcp-prod/` + `modules/gcp/*`; proxy deploy tools | GCP (four enclave regions; analytics in `us-central1`) | GCS (generation lock) | Terraform (analytics + static enclave layout + the token exchange's PostgreSQL); deploy tools (measured templates) |
 
 The GCP enclave fleet is deliberately split at the row above. Terraform owns
 the **STATIC** half: the four regional MIG shells, workload service account and
@@ -106,7 +106,10 @@ terraform apply
 ## GCP Confidential Space
 
 The GCP production Terraform root adopts analytics and the static enclave-fleet
-layout. Measured template releases remain script-driven:
+layout. It also creates the token exchange's PostgreSQL
+(`modules/gcp/exchange-postgres`): the one module in that root that is new
+infrastructure and not an import, so read the module's header before reading
+its plan. Measured template releases remain script-driven:
 
 ```bash
 cd gcp

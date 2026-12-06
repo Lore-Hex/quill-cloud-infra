@@ -1,11 +1,12 @@
 // The GCP production layout.
 //
 // This root module describes what EXISTS today, so `terraform plan` is a drift
-// detector rather than a wish. Everything here was provisioned before this file
-// and must be IMPORTED, not created -- see README. A plan that proposes to
-// create any of it means the import did not happen, and applying it would build
-// duplicate infrastructure beside live production. Each ClickHouse node's disk
-// is one third of the analytics store; each enclave MIG serves a whole region.
+// detector rather than a wish. Everything here except `module.exchange_postgres`
+// was provisioned before this file and must be IMPORTED, not created -- see
+// README. A plan that proposes to create any of it means the import did not
+// happen, and applying it would build duplicate infrastructure beside live
+// production. Each ClickHouse node's disk is one third of the analytics store;
+// each enclave MIG serves a whole region.
 //
 // WHAT IS AND IS NOT HERE
 //
@@ -30,6 +31,16 @@
 //            2026-08-25 after launch day proved a hand-sized instance is the
 //            whole fleet's single capacity knob (all three clouds authorize
 //            and settle through it). Databases and DDL stay app-owned.
+//
+//   IS:      the token exchange's PostgreSQL -- the ONE module in this
+//            root that did not exist before its block was written. Its
+//            first apply CREATES the private address range, the peering
+//            that carries it, the instance, its database, and one database
+//            login plus one IAM binding per client service account: six
+//            resources with the defaults. For `module.exchange_postgres`,
+//            and only for it, a plan that proposes to create is the correct
+//            plan; once applied, a converged plan shows no changes there
+//            either. The schema stays app-owned.
 //
 //   IS NOT:  the control plane, its remaining databases' schema, KMS keys,
 //            secrets or load balancers. Those predate this file and are next;
@@ -99,4 +110,50 @@ module "enclave_fleet" {
 
   public_tls_firewall_name = var.enclave_public_tls_firewall_name
   network_tag              = var.enclave_network_tag
+}
+
+// Pool, the token auction, keeps its order book here and not in Spanner
+// (quill-router: docs/design/token-auction.md). NEW infrastructure: see the
+// header of this file and of the module before reading a plan.
+module "exchange_postgres" {
+  source = "../../modules/gcp/exchange-postgres"
+
+  project_id   = var.project_id
+  region       = var.region
+  network_name = var.network_name
+
+  instance_name = var.exchange_postgres_instance_name
+  database_name = "exchange"
+
+  tier              = var.exchange_postgres_tier
+  availability_type = var.exchange_postgres_availability_type
+
+  disk_size_gb             = 10
+  disk_autoresize_limit_gb = 100
+
+  // Both in UTC. The daily backup may start anywhere in the four hours from
+  // 08:00 to 12:00 (00:00 to 04:00 in Pacific standard time, 01:00 to 05:00
+  // in daylight time). Sunday maintenance starts within its own window, which
+  // begins at 09:00 (01:00 standard, 02:00 daylight), the quietest hours of
+  // the quietest day. The two windows overlap: nothing makes the backup
+  // start or finish before maintenance begins.
+  backup_start_time    = "08:00"
+  retained_backups     = 14
+  maintenance_day      = 7
+  maintenance_hour_utc = 9
+
+  // The conventional name lets the console recognise the range. The block
+  // sits below 10.128.0.0/9 (which an auto-mode network keeps for its own
+  // subnets) and clear of the one custom subnet in 10.94.8.0/26.
+  private_range_name          = "google-managed-services-default"
+  private_range_address       = var.exchange_postgres_private_range_address
+  private_range_prefix_length = 20
+
+  client_service_accounts = var.exchange_postgres_client_service_accounts
+
+  labels = {
+    service     = "token-exchange"
+    environment = "prod"
+    managed-by  = "terraform"
+  }
 }

@@ -200,3 +200,33 @@ variable "spanner_instance_name" {
   type    = string
   default = "trusted-router-nam6"
 }
+
+variable "exchange_postgres_instance_name" {
+  description = "Cloud SQL instance holding the token exchange's order book. Chosen once: changing it means a new instance."
+  type        = string
+  default     = "exchange-pg"
+}
+
+variable "exchange_postgres_tier" {
+  description = "Machine shape of the exchange database: 1 vCPU and 3.75 GB to start. One round a minute per grade is a small load; raise it in place when the book says so."
+  type        = string
+  default     = "db-custom-1-3840"
+}
+
+variable "exchange_postgres_availability_type" {
+  description = "REGIONAL keeps a synchronous standby in a second zone, at about twice the compute cost. ZONAL is for a pilot whose open orders can be written off: a zone failure then stops the exchange, and a restore gives up the last few minutes of writes."
+  type        = string
+  default     = "REGIONAL"
+}
+
+variable "exchange_postgres_private_range_address" {
+  description = "First address of the /20 reserved for Google-managed services on the VPC. It must not overlap any subnet; see the module call for why this block."
+  type        = string
+  default     = "10.64.0.0"
+}
+
+variable "exchange_postgres_client_service_accounts" {
+  description = "Service accounts that may log in to the exchange database. Only the control plane's runtime account to start. Another surface (public, or the internal one once it runs as its own service) gets a login when one of its routes needs it, not before."
+  type        = list(string)
+  default     = ["trusted-router-control-run@quill-cloud-proxy.iam.gserviceaccount.com"]
+}
