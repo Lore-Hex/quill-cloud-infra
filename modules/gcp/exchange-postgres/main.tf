@@ -94,9 +94,12 @@
 // in the VPC and one peering to servicenetworking; this module creates both,
 // because the network had no peering and no reserved range when this was
 // written (checked 2026-12-05). If a peering to servicenetworking exists by
-// the time this is applied, import it instead of creating a second one. The
-// range is named explicitly, outside 10.128.0.0/9, because an auto-mode
-// network hands every new region a subnet from that block.
+// the time this is applied, import it instead of creating a second one, and
+// keep every range it already carries in `reserved_peering_ranges` (or use
+// one of them for this instance): the list here names only this module's
+// range, so a plan after a bare import would drop the others from the
+// peering. The range is named explicitly, outside 10.128.0.0/9, because an
+// auto-mode network hands every new region a subnet from that block.
 //
 // A private address is reachable from every region of the VPC, so the
 // control plane's other regions can reach it too, at the cost of the
@@ -117,20 +120,21 @@
 // operation finished after the provider stopped waiting, can exist without
 // being in state. So first look at the failed operation, then compare what
 // exists with `terraform state list`. Then:
-//   - what exists and is missing from state: import it;
+//   - what exists, is healthy and is missing from state: import it;
 //   - what state marks as tainted but is healthy on Google's side:
 //     `terraform untaint` it. Replacing it is not a way out. A tainted
 //     instance makes every plan fail, because `prevent_destroy` refuses the
 //     replacement. A tainted peering, database or login would only be
 //     forgotten, not deleted (`deletion_policy = "ABANDON"`): it still
 //     exists, and creating a database or login that exists fails;
-//   - what is tainted and really broken: a person removes it by hand
-//     first, and only then lets Terraform create it again. For the instance
-//     that means turning off its API deletion protection on purpose and
-//     deleting it with gcloud or the console. The two Terraform guards stay
-//     in the configuration: once the deletion has completed, the next
-//     ordinary plan refreshes state and proposes a plain create, and
-//     applying it creates a new instance with all three locks;
+//   - what exists and is really broken, whether state marks it tainted or
+//     does not know it: a person removes it by hand first, and only then
+//     lets Terraform create it again. For the instance that means turning
+//     off its API deletion protection on purpose and deleting it with
+//     gcloud or the console. The two Terraform guards stay in the
+//     configuration: once the deletion has completed, the next ordinary
+//     plan refreshes state and proposes a plain create, and applying it
+//     creates a new instance with all three locks;
 //   - what is truly missing: let the retry create it.
 // Importing, untainting and creating what is missing need no lock removed:
 // keep all three on.
