@@ -28,11 +28,11 @@
 // application's to report.
 //
 // BOOTSTRAP (one time, after the first apply). A service account's login
-// starts with no rights inside the database, and this provider version has
-// no argument to grant any (`database_roles` on google_sql_user arrived in
-// provider 7.18). So a person lends the login that will own the tables the
-// instance's admin role for as long as the application needs to create a
-// schema of its own:
+// starts with only what PostgreSQL gives every role, which does not include
+// creating a schema, and this provider version has no argument to grant
+// more (`database_roles` on google_sql_user arrived in provider 7.18). So a
+// person lends the login that will own the tables the instance's admin role
+// for as long as the application needs to create a schema of its own:
 //
 //   gcloud sql users assign-roles LOGIN --project=PROJECT \
 //     --instance=INSTANCE --type=CLOUD_IAM_SERVICE_ACCOUNT \
@@ -63,6 +63,13 @@
 // in it, so without a further grant on that schema LOGIN could not create a
 // new table or index there once the admin role is taken back.
 //
+// The schema step must also be safe to run again after the role is taken
+// back. So it must not issue `CREATE SCHEMA` when the schema is already
+// there, not even with `IF NOT EXISTS`: PostgreSQL checks the right to
+// create in the database before it looks whether the schema exists, and
+// LOGIN no longer has that right. Look the schema up first and create it
+// only when it is missing.
+//
 // That schema step is also the FIRST LOGIN through the condition on the
 // instance-user binding at the bottom of this file. The condition has the
 // form Google documents for Cloud SQL instances, but nothing has logged in
@@ -73,7 +80,8 @@
 // None of this has been run, because the instance does not exist yet. What
 // shows that it worked: the schema step succeeds; after the revoke the
 // login no longer appears as a member of `cloudsqlsuperuser`, the schema
-// and its tables are owned by the login, and an ordinary round still runs.
+// and its tables are owned by the login, the schema step run once more
+// still succeeds, and an ordinary round still runs.
 //
 // REACHABILITY: private address only. The control plane's Cloud Run services
 // already use Direct VPC egress on the default network (that is how they
@@ -113,15 +121,16 @@
 //   - what state marks as tainted but is healthy on Google's side:
 //     `terraform untaint` it. Replacing it is not a way out. A tainted
 //     instance makes every plan fail, because `prevent_destroy` refuses the
-//     replacement. A tainted database or login would be forgotten, not
-//     deleted (`deletion_policy = "ABANDON"`), and creating it again then
-//     fails because it still exists;
+//     replacement. A tainted peering, database or login would only be
+//     forgotten, not deleted (`deletion_policy = "ABANDON"`): it still
+//     exists, and creating a database or login that exists fails;
 //   - what is tainted and really broken: a person removes it by hand
 //     first, and only then lets Terraform create it again. For the instance
 //     that means turning off its API deletion protection on purpose and
 //     deleting it with gcloud or the console. The two Terraform guards stay
-//     in the configuration: once the instance is gone, the next plan sees
-//     it missing and creates a new one with all three locks;
+//     in the configuration: once the deletion has completed, the next
+//     ordinary plan refreshes state and proposes a plain create, and
+//     applying it creates a new instance with all three locks;
 //   - what is truly missing: let the retry create it.
 // Importing, untainting and creating what is missing need no lock removed:
 // keep all three on.
@@ -278,9 +287,9 @@ resource "google_sql_database_instance" "this" {
 
     // The disk grows by itself. Once it has, the configured size is smaller
     // than the real one, and the provider treats a smaller disk as a
-    // replacement, which prevent_destroy then refuses: every later plan of
-    // this root would fail. So the size is a starting value only. To enlarge
-    // the disk on purpose, do it with gcloud or the console.
+    // replacement, which prevent_destroy then refuses: every later plan
+    // would fail. So the size is a starting value only. To enlarge the disk
+    // on purpose, do it with gcloud or the console.
     ignore_changes = [settings[0].disk_size]
   }
 }
