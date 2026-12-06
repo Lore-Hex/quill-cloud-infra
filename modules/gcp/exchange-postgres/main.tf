@@ -8,9 +8,10 @@
 // exchange reaches the credit ledger only through an outbox table, so the
 // most this database can ask the ledger for is bounded by its own rows.
 //
-// Unlike everything else in this root, this instance does NOT exist yet.
-// The first apply CREATES it. A plan that proposes to create these
-// resources is correct here, and only here.
+// The root that calls this module (envs/gcp-prod) otherwise adopts
+// infrastructure that already exists. This instance does NOT exist yet: the
+// first apply CREATES it. A plan that proposes to create resources is
+// correct for this module, and only for this module.
 //
 // WHAT IS HERE: the instance, its private address, one database, and the
 // login of each service account allowed to use it.
@@ -30,8 +31,8 @@
 // starts with no rights inside the database, and this provider version has
 // no argument to grant any (`database_roles` on google_sql_user arrived in
 // provider 7.18). So a person lends the login that will own the tables the
-// instance's admin role for as long as the application needs to create its
-// own schema:
+// instance's admin role for as long as the application needs to create a
+// schema of its own:
 //
 //   gcloud sql users assign-roles LOGIN --project=PROJECT \
 //     --instance=INSTANCE --type=CLOUD_IAM_SERVICE_ACCOUNT \
@@ -54,10 +55,24 @@
 // its schema and tables and, beyond what PostgreSQL gives everyone, nothing
 // else on the instance.
 //
+// THE TABLES MUST NOT LIVE IN `public`. The schema step has to create a
+// schema of the application's own (`CREATE SCHEMA`, as LOGIN) and put every
+// table in it. LOGIN then owns that schema and can add tables and indexes
+// to it later with nothing lent again. In `public` it could not: since
+// PostgreSQL 15 an ordinary role may by default use `public` but not create
+// in it, so every later schema change would need the admin role lent again.
+//
+// That schema step is also the FIRST LOGIN through the condition on the
+// instance-user binding at the bottom of this file. The condition has the
+// form Google documents for Cloud SQL instances, but nothing has logged in
+// through it yet. If the login is refused for lack of
+// `cloudsql.instances.login` while the binding exists, suspect the
+// condition first.
+//
 // None of this has been run, because the instance does not exist yet. What
 // shows that it worked: the schema step succeeds; after the revoke the
-// login no longer appears as a member of `cloudsqlsuperuser`, the tables
-// are owned by the login, and an ordinary round still runs.
+// login no longer appears as a member of `cloudsqlsuperuser`, the schema
+// and its tables are owned by the login, and an ordinary round still runs.
 //
 // REACHABILITY: private address only. The control plane's Cloud Run services
 // already use Direct VPC egress on the default network (that is how they
@@ -92,10 +107,20 @@
 // failure: an instance whose creation timed out, or a database whose
 // operation finished after the provider stopped waiting, can exist without
 // being in state. So first look at the failed operation, then compare what
-// exists with `terraform state list`. Import what exists and is missing
-// from state; look into anything `terraform plan` shows as tainted before
-// letting it be replaced; let a retry create only what is truly missing.
-// The two deletion locks do not get in the way of any of this: keep both on.
+// exists with `terraform state list`. Then:
+//   - what exists and is missing from state: import it;
+//   - what state marks as tainted but is healthy on Google's side:
+//     `terraform untaint` it. Replacing it is not a way out. A tainted
+//     instance makes every plan fail, because `prevent_destroy` refuses the
+//     replacement. A tainted database or login would be forgotten, not
+//     deleted (`deletion_policy = "ABANDON"`), and creating it again then
+//     fails because it still exists;
+//   - what is tainted and really broken: a person removes it by hand first
+//     (for the instance that means taking off all three locks on purpose,
+//     in a change of its own), and only then lets Terraform create it;
+//   - what is truly missing: let the retry create it.
+// Importing, untainting and creating what is missing need no lock removed:
+// keep all three on.
 
 terraform {
   required_version = ">= 1.7"
@@ -128,6 +153,11 @@ resource "google_service_networking_connection" "private_services" {
   network                 = data.google_compute_network.this.id
   service                 = "servicenetworking.googleapis.com"
   reserved_peering_ranges = [google_compute_global_address.private_services.name]
+
+  // The peering belongs to the whole VPC, not to this instance: any other
+  // Google-managed service on the network would come to share it. Removing
+  // this block from the configuration must forget it, never delete it.
+  deletion_policy = "ABANDON"
 }
 
 resource "google_sql_database_instance" "this" {
@@ -136,8 +166,10 @@ resource "google_sql_database_instance" "this" {
   region           = var.region
   database_version = "POSTGRES_17"
 
-  // Two locks on the same door: this one stops Terraform, the one inside
-  // `settings` stops the API (console and gcloud included).
+  // Three locks on the same door. `prevent_destroy` below makes any plan
+  // that would destroy the instance fail; this one makes the provider
+  // refuse the delete; the one inside `settings` makes the API refuse it,
+  // console and gcloud included.
   deletion_protection = true
 
   settings {
@@ -146,13 +178,13 @@ resource "google_sql_database_instance" "this" {
 
     // REGIONAL keeps a standby in a second zone with synchronous
     // replication: a zone failure costs a minute or two and no committed
-    // write, at roughly twice the compute cost. ZONAL is one machine in one
-    // zone: a zone failure stops the exchange (and nothing else: no live
-    // request reads this database) until the zone returns, or until someone
-    // restores to a new instance, which gives up the last few minutes of
-    // writes (see the backup block). Open orders are money held for buyers,
-    // so ZONAL is for a pilot whose orders can be written off. Changing it
-    // is an in-place update with a short restart.
+    // write, at roughly twice the cost (compute and storage both). ZONAL is
+    // one machine in one zone: a zone failure stops the exchange (and
+    // nothing else: no live request reads this database) until the zone
+    // returns, or until someone restores to a new instance, which gives up
+    // the last few minutes of writes (see the backup block). Open orders are
+    // money held for buyers, so ZONAL is for a pilot whose orders can be
+    // written off. Changing it is an in-place update with a short restart.
     availability_type = var.availability_type
 
     disk_type             = "PD_SSD"
@@ -182,8 +214,8 @@ resource "google_sql_database_instance" "this" {
     // it gives up can include the record that an instruction was applied, so
     // after any restore orders and ledger instructions have to be reconciled
     // against the ledger before rounds resume. The instructions' idempotency
-    // keys are what make re-applying them safe. Fourteen backups are kept;
-    // the log reaches back seven days.
+    // keys are what make re-applying them safe. `retained_backups` daily
+    // backups are kept; the log reaches back seven days.
     backup_configuration {
       enabled                        = true
       point_in_time_recovery_enabled = true
@@ -267,7 +299,11 @@ resource "google_sql_user" "client" {
   type     = "CLOUD_IAM_SERVICE_ACCOUNT"
 
   // The login owns nothing by itself, but a user that owns tables cannot be
-  // dropped; leave that decision to a person.
+  // dropped; leave that decision to a person. So taking an email out of
+  // `client_service_accounts` removes its IAM binding below, which ends the
+  // login this module granted, and leaves the database role behind. Drop
+  // the role by hand; or, if the account is added back, import it, because
+  // creating a login that already exists fails.
   deletion_policy = "ABANDON"
 }
 

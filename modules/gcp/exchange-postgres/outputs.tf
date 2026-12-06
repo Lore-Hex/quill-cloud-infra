@@ -3,7 +3,7 @@ output "instance_name" {
 }
 
 output "connection_name" {
-  description = "project:region:instance, the name the Cloud SQL connectors use."
+  description = "project:region:instance, the name the Cloud SQL connectors and the Auth Proxy take. Nothing uses it today: the application connects straight to the private address and logs in with an IAM token, for which the instance-user role is enough. A connector or the proxy would also need roles/cloudsql.client, which this module does not grant."
   value       = google_sql_database_instance.this.connection_name
 }
 

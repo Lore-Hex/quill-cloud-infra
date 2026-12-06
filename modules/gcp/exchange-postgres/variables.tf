@@ -14,7 +14,7 @@ variable "network_name" {
 
 variable "instance_name" {
   type        = string
-  description = "Cloud SQL instance name. Choose it once: changing it means a new instance."
+  description = "Cloud SQL instance name. Choose it once: changing it replaces the instance, which prevent_destroy refuses."
 }
 
 variable "database_name" {
@@ -29,7 +29,7 @@ variable "tier" {
 
 variable "availability_type" {
   type        = string
-  description = "ZONAL (one machine) or REGIONAL (a synchronous standby in a second zone, about twice the compute cost)."
+  description = "ZONAL (one machine) or REGIONAL (a synchronous standby in a second zone, about twice the cost: compute and storage both)."
 
   validation {
     condition     = contains(["ZONAL", "REGIONAL"], var.availability_type)
@@ -54,7 +54,12 @@ variable "backup_start_time" {
 
 variable "retained_backups" {
   type        = number
-  description = "How many daily backups are kept."
+  description = "How many daily backups are kept. At least 7: the log is kept seven days, and recovering to a point in time needs a backup older than that point."
+
+  validation {
+    condition     = var.retained_backups >= 7
+    error_message = "retained_backups must be at least 7, the number of days of log this module keeps."
+  }
 }
 
 variable "maintenance_day" {
@@ -89,5 +94,5 @@ variable "labels" {
 
 variable "client_service_accounts" {
   type        = list(string)
-  description = "Emails of the service accounts that may log in. Each gets a database login and the instance-user role for this instance only. What a login may do INSIDE the database is granted in SQL, once, by a person."
+  description = "Emails of the service accounts that may log in. Each gets a database login and the instance-user role for this instance only. Nothing here grants rights inside the database: the login that owns the tables gets its schema through the bootstrap described in main.tf, and any further login has to be granted what it needs inside the database separately."
 }

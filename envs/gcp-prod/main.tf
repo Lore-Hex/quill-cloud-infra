@@ -133,14 +133,14 @@ module "exchange_postgres" {
 
   // Both in UTC. The daily backup may start anywhere in the four hours from
   // 08:00 to 12:00 (00:00 to 04:00 in Pacific standard time, 01:00 to 05:00
-  // in daylight time). Sunday maintenance starts within its own window, which
-  // begins at 09:00 (01:00 standard, 02:00 daylight), the quietest hours of
-  // the quietest day. The two windows overlap: nothing makes the backup
-  // start or finish before maintenance begins.
+  // in daylight time). Sunday maintenance starts within the hour that begins
+  // at 12:00 (04:00 standard, 05:00 daylight), once the backup's start window
+  // has closed and still in the quietest hours of the quietest day. A backup
+  // that started late can still be running then: nothing orders the two.
   backup_start_time    = "08:00"
   retained_backups     = 14
   maintenance_day      = 7
-  maintenance_hour_utc = 9
+  maintenance_hour_utc = 12
 
   // The conventional name lets the console recognise the range. The block
   // sits below 10.128.0.0/9 (which an auto-mode network keeps for its own

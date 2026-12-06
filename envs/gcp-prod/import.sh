@@ -2,7 +2,9 @@
 # Adopt the live GCP analytics cluster and static enclave-fleet layout into
 # Terraform state.
 #
-# Every resource this root module describes already EXISTS. It was provisioned
+# Every resource this root module describes already EXISTS, with one exception:
+# module.exchange_postgres (the token exchange's PostgreSQL) is new, is created
+# by an apply and is never imported here. Everything else was provisioned
 # before this configuration, which is the normal state of affairs for
 # infrastructure that predates its own Terraform. So the first thing that
 # happens here is an import, not an apply.

@@ -202,7 +202,7 @@ variable "spanner_instance_name" {
 }
 
 variable "exchange_postgres_instance_name" {
-  description = "Cloud SQL instance holding the token exchange's order book. Chosen once: changing it means a new instance."
+  description = "Cloud SQL instance holding the token exchange's order book. Chosen once: changing it replaces the instance, which the module's prevent_destroy refuses."
   type        = string
   default     = "exchange-pg"
 }
@@ -214,7 +214,7 @@ variable "exchange_postgres_tier" {
 }
 
 variable "exchange_postgres_availability_type" {
-  description = "REGIONAL keeps a synchronous standby in a second zone, at about twice the compute cost. ZONAL is for a pilot whose open orders can be written off: a zone failure then stops the exchange, and a restore gives up the last few minutes of writes."
+  description = "REGIONAL keeps a synchronous standby in a second zone, at about twice the cost (compute and storage both). ZONAL is for a pilot whose open orders can be written off: a zone failure then stops the exchange, and a restore gives up the last few minutes of writes."
   type        = string
   default     = "REGIONAL"
 }
