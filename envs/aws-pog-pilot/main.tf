@@ -16,8 +16,8 @@
 //
 // WHO APPLIES IT
 //
-// The administrator that envs/tfstate-guard allows, from their own IAM user in
-// the management account, never CI (state sits in quill-tf-state-prod). The
+// A listed state operator or custodian, using their own IAM user in the
+// management account, never CI (state sits in quill-tf-state-prod). The
 // providers assume OrganizationAccountAccessRole in the pilot account.
 //
 //   cd envs/aws-pog-pilot

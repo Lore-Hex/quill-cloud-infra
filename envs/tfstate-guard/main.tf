@@ -13,31 +13,27 @@
 //
 // WHAT
 //
-// Each bucket gets two Deny statements:
-//   1. Any request not made over TLS.
-//   2. Every S3 action except reading bucket configuration, for every
-//      principal other than the administrator who applies this root and the
-//      account root user. That covers reading, writing, listing and deleting
-//      state, and changing the bucket policy, versioning, lifecycle,
-//      replication, encryption or public access block. Configuration reads
-//      stay open so audit tooling (the SOC 2 audit role, Access Analyzer)
-//      keeps working.
+// TLS is mandatory. State access is an explicit, version-controlled list,
+// not the identity that most recently ran Terraform. Others (including CI)
+// retain only the existing bucket configuration reads. These are Denies,
+// not grants: the caller still needs the corresponding IAM permissions.
+// Backend operators need an MFA session. They may list the bucket, read
+// the configured default-workspace state files, update ordinary state, and
+// create/delete native lockfiles. They cannot delete state, read historical
+// versions, change bucket controls, or write/lock this guard's own state.
+// envs/prod uses its existing DynamoDB lock; this root does not change IAM.
 //
 // WHO APPLIES IT
 //
-// The administrator, from their own credentials: the allowed identity is the
-// one running `terraform apply` (data.aws_caller_identity), so no name is
-// written here. It must be an IAM user, because a role session's ARN differs
-// from the aws:PrincipalArn S3 evaluates; the precondition refuses anything
-// else. CI must never apply this root: an identity that can rewrite the policy
-// could lift it.
+// A listed custodian applies this root. Backend operators apply ordinary AWS
+// roots, not this guard. Add or retire identities by reviewed change; verify
+// the immutable IAM UserId with iam get-user. A recreated user or assumed role
+// does not inherit the exception. Never add CI, whole groups or wildcard IDs.
 //
 // ONE IDENTITY THROUGHOUT. The backend and the providers must authenticate as
 // the same IAM user, which Terraform cannot check: the backend can carry its
 // own credentials. Run init, plan and apply in one shell with one AWS_PROFILE,
-// pass no -backend-config, and apply a plan made by that same identity (a
-// saved plan keeps its planner as the allowed administrator). A backend
-// identity outside the policy would lose access to this state mid-apply.
+// pass no -backend-config, and review the saved plan before applying it.
 //
 // If the policy ever locks out the administrator, the account root user can
 // read, replace or delete a bucket policy even when it denies root, unless an
@@ -46,7 +42,7 @@
 //   cd envs/tfstate-guard
 //   aws sts get-caller-identity          # the administrator's IAM user
 //   terraform init -reconfigure
-//   terraform plan -out=guard.tfplan     # two aws_s3_bucket_policy to add
+//   terraform plan -out=guard.tfplan     # only the two bucket policies
 //   terraform apply guard.tfplan
 //
 // This root's own state sits in quill-tf-state-prod under its own key, so the
@@ -74,9 +70,26 @@ locals {
   account_id = "330422590279"
 
   state_buckets = {
-    prod = { name = "quill-tf-state-prod", region = "us-east-1" }
-    eu   = { name = "quill-tf-state-eu", region = "eu-west-3" }
+    prod = {
+      name     = "quill-tf-state-prod", region = "us-east-1"
+      writable = ["envs/prod/terraform.tfstate", "envs/aws-access/terraform.tfstate", "envs/aws-org/terraform.tfstate", "envs/aws-pog-pilot/terraform.tfstate"]
+      # prod uses DynamoDB, and the guard lock is custodian-only.
+      native_locks = ["envs/aws-access/terraform.tfstate.tflock", "envs/aws-org/terraform.tfstate.tflock", "envs/aws-pog-pilot/terraform.tfstate.tflock"]
+      read_only    = ["envs/tfstate-guard/terraform.tfstate"]
+    }
+    eu = {
+      name         = "quill-tf-state-eu", region = "eu-west-3"
+      writable     = ["envs/aws-eu-prod/terraform.tfstate"]
+      native_locks = ["envs/aws-eu-prod/terraform.tfstate.tflock"]
+      read_only    = []
+    }
   }
+
+  # aws:userid for an IAM user (including GetSessionToken) is its unique ID.
+  # The root user has the 12-digit account ID; role sessions use ROLEID:session.
+  custodian_ids = ["AIDAUZ3VYTNDW2757WIYY"]
+  operator_ids  = ["AIDAUZ3VYTNDSCWGEIYVV"]
+  state_ids     = concat([local.account_id], local.custodian_ids, local.operator_ids)
 
   // Bucket configuration reads that stay open to the account's other
   // identities. Everything else is denied to them.
@@ -93,20 +106,7 @@ locals {
     "s3:ListTagsForResource",
   ]
 
-  // Only an IAM user of this account: a role session's caller ARN is the STS
-  // session, not the role ARN that S3 compares. An IAM path may contain "${"
-  // or "&{", which the policy would evaluate as a variable and so stop
-  // matching the administrator; such an ARN is refused too.
-  applied_by_iam_user = (
-    startswith(data.aws_caller_identity.current.arn, "arn:aws:iam::${local.account_id}:user/")
-    && !strcontains(data.aws_caller_identity.current.arn, "$${")
-    && !strcontains(data.aws_caller_identity.current.arn, "&{")
-  )
-
-  state_admins = [
-    data.aws_caller_identity.current.arn,
-    "arn:aws:iam::${local.account_id}:root",
-  ]
+  applying_custodian = contains(local.custodian_ids, data.aws_caller_identity.current.user_id)
 }
 
 provider "aws" {
@@ -152,8 +152,68 @@ data "aws_iam_policy_document" "state" {
     }
     condition {
       test     = "StringNotEquals"
-      variable = "aws:PrincipalArn"
-      values   = local.state_admins
+      variable = "aws:userid"
+      values   = local.state_ids
+    }
+  }
+
+  statement {
+    sid         = "RequireMFAForStateOperators"
+    effect      = "Deny"
+    not_actions = local.config_reads
+    resources   = ["arn:aws:s3:::${each.value.name}", "arn:aws:s3:::${each.value.name}/*"]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:userid"
+      values   = local.operator_ids
+    }
+    condition {
+      test     = "BoolIfExists"
+      variable = "aws:MultiFactorAuthPresent"
+      values   = ["false"]
+    }
+  }
+
+  statement {
+    sid         = "OperatorsOnlyUseBackend"
+    effect      = "Deny"
+    not_actions = concat(local.config_reads, ["s3:ListBucket", "s3:GetObject", "s3:PutObject", "s3:DeleteObject"])
+    resources   = ["arn:aws:s3:::${each.value.name}", "arn:aws:s3:::${each.value.name}/*"]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:userid"
+      values   = local.operator_ids
+    }
+  }
+
+  dynamic "statement" {
+    for_each = {
+      GetObject    = concat(each.value.writable, each.value.read_only, each.value.native_locks)
+      PutObject    = concat(each.value.writable, each.value.native_locks)
+      DeleteObject = each.value.native_locks
+    }
+    content {
+      sid           = "RestrictOperator${statement.key}"
+      effect        = "Deny"
+      actions       = ["s3:${statement.key}"]
+      not_resources = [for key in statement.value : "arn:aws:s3:::${each.value.name}/${key}"]
+      principals {
+        type        = "*"
+        identifiers = ["*"]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "aws:userid"
+        values   = local.operator_ids
+      }
     }
   }
 }
@@ -164,8 +224,8 @@ resource "aws_s3_bucket_policy" "prod" {
 
   lifecycle {
     precondition {
-      condition     = local.applied_by_iam_user
-      error_message = "Apply this root as the administrator's IAM user, not a role or another account: the policy allows only the applying identity."
+      condition     = local.applying_custodian
+      error_message = "Apply this guard only as a listed IAM user custodian in the designated account."
     }
   }
 }
@@ -177,8 +237,8 @@ resource "aws_s3_bucket_policy" "eu" {
 
   lifecycle {
     precondition {
-      condition     = local.applied_by_iam_user
-      error_message = "Apply this root as the administrator's IAM user, not a role or another account: the policy allows only the applying identity."
+      condition     = local.applying_custodian
+      error_message = "Apply this guard only as a listed IAM user custodian in the designated account."
     }
   }
 }

@@ -52,8 +52,8 @@
 //
 // WHO APPLIES IT
 //
-// The administrator that envs/tfstate-guard allows, from their own IAM user,
-// never CI: state sits in quill-tf-state-prod, which refuses everyone else.
+// A human state operator or custodian listed in envs/tfstate-guard, using
+// their own AWS identity and IAM permissions, never CI.
 //
 //   cd envs/aws-access
 //   cp administrators.example.tfvars terraform.tfvars   # then edit
