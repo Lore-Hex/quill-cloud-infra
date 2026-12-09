@@ -220,11 +220,11 @@ data "aws_iam_policy_document" "require_mfa" {
       values   = ["false"]
     }
 
-    // A call an AWS service makes for the user (ELB reading an ACM certificate
-    // during ModifyListener) does not carry the MFA flag, so without this the
-    // Deny refuses it even when the user's own request had MFA. The user's
-    // request that caused it was already checked above. Conditions are ANDed:
-    // this only narrows the Deny to calls the user makes directly.
+    // A call an AWS service makes for the user need not carry the MFA flag,
+    // and BoolIfExists would refuse it even when the user's own request had
+    // MFA. That request was already checked. Conditions are ANDed: this only
+    // narrows the Deny to calls the user makes directly (AWS's documented
+    // pattern).
     condition {
       test     = "Bool"
       variable = "aws:ViaAWSService"
@@ -250,11 +250,11 @@ data "aws_iam_policy_document" "require_mfa" {
       values   = ["false"]
     }
 
-    // A call an AWS service makes for the user (ELB reading an ACM certificate
-    // during ModifyListener) does not carry the MFA flag, so without this the
-    // Deny refuses it even when the user's own request had MFA. The user's
-    // request that caused it was already checked above. Conditions are ANDed:
-    // this only narrows the Deny to calls the user makes directly.
+    // A call an AWS service makes for the user need not carry the MFA flag,
+    // and BoolIfExists would refuse it even when the user's own request had
+    // MFA. That request was already checked. Conditions are ANDed: this only
+    // narrows the Deny to calls the user makes directly (AWS's documented
+    // pattern).
     condition {
       test     = "Bool"
       variable = "aws:ViaAWSService"
