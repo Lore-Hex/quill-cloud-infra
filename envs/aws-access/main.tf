@@ -38,8 +38,13 @@
 //     hands it over through the password manager.
 //   - Access keys. A key alone is denied by require-mfa. A person who needs
 //     the CLI uses an MFA session from `aws sts get-session-token
-//     --serial-number <device> --token-code <code>`. Whether `aws login`
-//     credentials count as MFA-authenticated is untested.
+//     --serial-number <device> --token-code <code>`. `aws login` credentials
+//     are MFA-authenticated (CloudTrail: mfaAuthenticated=true) and pass
+//     require-mfa, but they could not attach a new ACM certificate to a load
+//     balancer: ModifyListener returned "Access denied to certificate" from
+//     them while the same change succeeded in the console (2026-12-09,
+//     tr-cp-nlb in eu-west-1 and eu-west-3). Make that change in the console.
+//     GetSessionToken needs an access key, so it does not start from them.
 //   - The list of people. Emails stay out of this public repository: they live
 //     in terraform.tfvars (git-ignored; see administrators.example.tfvars) and
 //     in state. The variable has no default, so a missing tfvars file stops the
