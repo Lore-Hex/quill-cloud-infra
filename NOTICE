@@ -9,11 +9,5 @@ quill-cloud-proxy (https://github.com/Lore-Hex/quill-cloud-proxy)
 and whose live attestation chain is published at
 https://trust.trustedrouter.com.
 
-Licensed under the Business Source License 1.1 (see LICENSE). The source
-is published for transparency: so anyone can read and verify the
-infrastructure shape behind TrustedRouter's privacy and attestation
-claims. Non-production use is permitted under the license; production use
-requires a commercial license from Lore Hex Corp
-(licensing@trustedrouter.com). Each version converts to the Apache
-License 2.0 four years after publication. Code published before
-July 3, 2026 remains Apache-2.0.
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+Third-party materials retain their respective licenses.
